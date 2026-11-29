@@ -23,5 +23,20 @@
       try { localStorage.setItem(key, selected); } catch {}
       apply();
     });
+
+    const projects = document.querySelector(".mast .projects");
+    if (!projects) return;
+    document.addEventListener("click", event => {
+      if (projects.open && !projects.contains(event.target)) projects.open = false;
+    });
+    projects.addEventListener("focusout", event => {
+      if (!projects.contains(event.relatedTarget)) projects.open = false;
+    });
+    projects.addEventListener("keydown", event => {
+      if (event.key === "Escape" && projects.open) {
+        projects.open = false;
+        projects.querySelector("summary").focus();
+      }
+    });
   });
 })();
