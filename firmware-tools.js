@@ -8,11 +8,58 @@ function announce(element, text, state = '') {
   element.dataset.state = state;
 }
 
+function isFileDrag(event) {
+  return event.dataTransfer?.types.includes('Files');
+}
+
+// Dropping a file outside either tool should keep the current page and USB session open.
+window.addEventListener('dragover', event => {
+  if (isFileDrag(event) && !event.defaultPrevented) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'none';
+  }
+});
+window.addEventListener('drop', event => {
+  if (isFileDrag(event)) event.preventDefault();
+});
+
+function bindFirmwareInput(input, selectFiles) {
+  const field = input.closest('.tool-file');
+  const target = field.closest('.work-card') || field;
+  input.addEventListener('change', () => selectFiles(input.files));
+  function showTarget(event) {
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = input.disabled ? 'none' : 'copy';
+    field.classList.toggle('drag-over', !input.disabled);
+  }
+  target.addEventListener('dragenter', showTarget);
+  target.addEventListener('dragover', showTarget);
+  target.addEventListener('dragleave', event => {
+    if (!target.contains(event.relatedTarget)) field.classList.remove('drag-over');
+  });
+  target.addEventListener('drop', event => {
+    field.classList.remove('drag-over');
+    if (!isFileDrag(event)) return;
+    event.preventDefault();
+    if (input.disabled) return;
+    const files = event.dataTransfer.files;
+    if (files.length === 1) input.files = files;
+    else input.value = '';
+    selectFiles(files);
+  });
+}
+
+function readSingleFirmware(files) {
+  if (files.length !== 1) throw new Error('Choose or drop one firmware .bin file at a time.');
+  return readFirmware(files[0]);
+}
+
 class ReduxPatcher extends HTMLElement {
   connectedCallback() {
     if (this.childElementCount) return;
     this.innerHTML = `
-      <label class="tool-file">Firmware to patch (.bin)
+      <label class="tool-file">Drop or choose firmware to patch (.bin)
         <input type="file" accept=".bin,application/octet-stream" aria-describedby="patch-feedback">
       </label>
       <p class="tool-status" id="patch-feedback" role="status" aria-live="polite">Choose the official Sealegs.1.3.5.0.bin. Your file stays in this browser.</p>
@@ -34,20 +81,19 @@ class ReduxPatcher extends HTMLElement {
       download.removeAttribute('href');
       download.hidden = true;
     };
-    input.addEventListener('change', async () => {
+    bindFirmwareInput(input, async files => {
       const sequence = ++selection;
       clearOutput();
       build.disabled = true;
       source = null;
       guide.hidden = true;
-      const file = input.files[0];
-      if (!file) {
+      if (!files.length) {
         announce(feedback, 'Choose the official Sealegs 1.3.5.0 .bin to begin.');
         return;
       }
       announce(feedback, 'Checking the firmware identity…');
       try {
-        const checked = await readFirmware(file);
+        const checked = await readSingleFirmware(files);
         if (sequence !== selection) return;
         if (checked.id === 'redux') {
           announce(feedback, 'This file already matches Redux 1.3.5.0+c. Choose it in the flasher below.', 'good');
@@ -95,7 +141,7 @@ class ReduxFlasher extends HTMLElement {
   connectedCallback() {
     if (this.childElementCount) return;
     this.innerHTML = `
-      <label class="tool-file">Firmware to install (.bin)
+      <label class="tool-file">Drop or choose firmware to install (.bin)
         <input type="file" data-file accept=".bin,application/octet-stream" aria-describedby="flash-file-status">
       </label>
       <p class="tool-status" id="flash-file-status" role="status" aria-live="polite">Choose your downloaded Redux file, or official Sealegs 1.3.5.0 for a stock restore.</p>
@@ -151,17 +197,17 @@ class ReduxFlasher extends HTMLElement {
         catch (error) { log(message(error)); }
       }
     };
-    input.addEventListener('change', async () => {
+    bindFirmwareInput(input, async files => {
       const token = ++sequence;
       image = null;
       controls();
-      if (!input.files[0]) {
+      if (!files.length) {
         announce(fileFeedback, 'Choose a Redux or official stock .bin.');
         return;
       }
       announce(fileFeedback, 'Checking the selected file…');
       try {
-        const selected = await readFirmware(input.files[0]);
+        const selected = await readSingleFirmware(files);
         if (token !== sequence) return;
         if (!['redux', 'stock'].includes(selected.id)) throw new Error('This is a Seal Eggs base. Build Redux above and choose the downloaded result here.');
         image = selected;
